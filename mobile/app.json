@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "SyncWave",
+    "slug": "syncwave",
+    "version": "1.0.0",
+    "scheme": "syncwave",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "icon": "./assets/icon.png",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "app.syncwave.mobile",
+      "infoPlist": {
+        "UIBackgroundModes": [
+          "audio"
+        ],
+        "NSMicrophoneUsageDescription": "SyncWave uses the microphone only when you join a voice room.",
+        "NSPhotoLibraryUsageDescription": "SyncWave needs photo access so you can share images in chat."
+      }
+    },
+    "android": {
+      "package": "app.syncwave.mobile",
+      "adaptiveIcon": {
+        "backgroundColor": "#050506",
+        "foregroundImage": "./assets/icon.png"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "CAMERA",
+        "POST_NOTIFICATIONS"
+      ],
+      "softwareKeyboardLayoutMode": "resize"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#050506",
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-secure-store",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Share photos in chats and rooms."
+        }
+      ],
+      "expo-asset"
+    ],
+    "extra": {
+      "apiUrl": "http://127.0.0.1:4000"
+    }
+  }
+}

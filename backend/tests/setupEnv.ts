@@ -1,0 +1,10 @@
+process.env.NODE_ENV = 'test';
+process.env.MONGODB_URI = process.env.TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/syncwave_test';
+process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789abcdef';
+process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-0123456789abcdef';
+process.env.LOG_LEVEL = 'silent';
+process.env.MAIL_DRIVER = 'console';
+process.env.STORAGE_DRIVER = 'disk';
+process.env.EXPOSE_DEV_TOKENS = 'true';
+process.env.YOUTUBE_SCRAPE_FALLBACK = 'false';
+process.env.YOUTUBE_CATALOG_URLS = '';

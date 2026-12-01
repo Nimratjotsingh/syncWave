@@ -8,6 +8,7 @@ import { GlassCard } from '../../components/glass/GlassCard';
 import { GlassHeader } from '../../components/glass/GlassHeader';
 import { GlassButton } from '../../components/glass/GlassButton';
 import { GlassChip } from '../../components/glass/GlassChip';
+import {Bell} from 'lucide-react-native'
 import { RoomCard } from '../../components/RoomCard';
 import { MediaRow } from '../../components/MediaRow';
 import { EmptyState } from '../../components/glass/EmptyState';
@@ -17,14 +18,15 @@ import { qk } from '../../api/queryClient';
 import { useAuthStore } from '../../store/authStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import type { RootStackParamList } from '../../navigation/types';
+import {Users,Music,Hash,Plus} from 'lucide-react-native'
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
 const QUICK_ACTIONS = [
-  { key: 'create', glyph: '＋', label: 'New room', route: 'CreateRoom' as const },
-  { key: 'join', glyph: '⌗', label: 'Join code', route: 'JoinRoom' as const },
-  { key: 'listen', glyph: '♫', label: 'Music mode', route: 'Watch' as const },
-  { key: 'friends', glyph: '◍', label: 'Friends', route: 'Friends' as const },
+  { key: 'create', glyph: <Plus color={'#2F6BFF'}/>, label: 'New room', route: 'CreateRoom' as const },
+  { key: 'join', glyph: <Hash color={'#2F6BFF'}/>, label: 'Join code', route: 'JoinRoom' as const },
+  { key: 'listen', glyph: <Music color={'#2F6BFF'}/>, label: 'Music', route: 'Watch' as const },
+  { key: 'friends', glyph: <Users color={'#2F6BFF'}/>, label: 'Friends', route: 'Friends' as const },
 ];
 
 export function HomeScreen() {
@@ -53,7 +55,9 @@ export function HomeScreen() {
           subtitle="Pick a room or start your own"
           right={
             <Pressable onPress={() => navigation.navigate('Notifications')} hitSlop={10} accessibilityLabel="Notifications">
-              <Text style={{ fontSize: 18, color: colors.textSecondary }}>◔</Text>
+              
+                <Bell size={22} color={colors.text} />
+              
             </Pressable>
           }
         />

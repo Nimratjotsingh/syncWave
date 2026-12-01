@@ -23,12 +23,13 @@ export function MainTabs() {
 
   return (
     <Tabs.Navigator
-      tabBar={(props) => <GlassTabBar {...props} />}
-      screenOptions={{
+    screenOptions={{
         headerShown: false,
         tabBarStyle: { backgroundColor: 'transparent', borderTopWidth: 0, elevation: 0, position: 'absolute' },
         sceneStyle: { backgroundColor: theme.colors.background },
       }}
+      tabBar={(props) => <GlassTabBar {...props} />}
+      
     >
       <Tabs.Screen name="Home" component={HomeScreen} options={{ tabBarLabel: 'Home' }} />
       <Tabs.Screen name="Chats" component={ChatsScreen} options={{ tabBarLabel: 'Chats' }} />

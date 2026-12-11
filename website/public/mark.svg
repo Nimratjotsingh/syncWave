@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="SyncWave">
+  <path d="M16 22v20l15.5-10Z" fill="#fbfaf6" stroke="#fbfaf6" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M40 22a10 10 0 0 1 0 20" fill="none" stroke="#fbfaf6" stroke-width="3.6" stroke-linecap="round"/>
+</svg>

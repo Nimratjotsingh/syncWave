@@ -1,4 +1,4 @@
-import React, { forwardRef, useCallback, useImperativeHandle, useRef } from 'react';
+import React, { forwardRef, useCallback, useImperativeHandle, useMemo, useRef } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { TypedWebView, type WebViewHandle } from './webview';
 import {
@@ -33,6 +33,8 @@ export const BrowserMediaPlayer = forwardRef<BrowserPlayerHandle, BrowserMediaPl
     const webRef = useRef<WebViewHandle>(null);
     const readyRef = useRef(false);
     const pending = useRef<string[]>([]);
+    // Stable identity: a new source object reloads the page on every render.
+    const source = useMemo(() => ({ uri: url }), [url]);
 
     const inject = useCallback((script: string) => {
       webRef.current?.injectJavaScript(script);
@@ -95,7 +97,7 @@ export const BrowserMediaPlayer = forwardRef<BrowserPlayerHandle, BrowserMediaPl
       <View style={[styles.root, style]}>
         <TypedWebView
           ref={webRef}
-          source={{ uri: url }}
+          source={source}
           injectedJavaScriptBeforeContentLoaded={buildBrowserAdapterScript()}
           onMessage={handleMessage}
           javaScriptEnabled

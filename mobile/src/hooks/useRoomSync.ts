@@ -65,10 +65,22 @@ export function useRoomSync(roomId?: string) {
   }, [roomId]);
 
   useEffect(() => {
-    if (roomQuery.data && roomQuery.data.id !== room?.id) {
-      useRoomStore.getState().enterRoom(roomQuery.data);
+    const data = roomQuery.data;
+    if (!data) return;
+    const current = useRoomStore.getState().room;
+    if (!current || current.id !== data.id) {
+      useRoomStore.getState().enterRoom(data);
+      return;
     }
-  }, [roomQuery.data, room?.id]);
+    // Same room refetched: refresh members and the participant count without
+    // replacing the live playback snapshot we are syncing against.
+    useRoomStore.getState().setRoom({
+      ...current,
+      ...data,
+      playback: current.playback ?? data.playback,
+      queue: data.queue ?? current.queue,
+    });
+  }, [roomQuery.data]);
 
   /**
    * Playback commands go over the socket for latency, but the same commands
@@ -162,8 +174,10 @@ export function useRoomSync(roomId?: string) {
   const expectedPosition = useCallback(
     (now = Date.now()) => {
       if (!playback) return 0;
-      if (playback.state !== 'playing') return playback.position;
-      return playback.position + ((now - playback.updatedAt) / 1000) * (playback.rate || 1);
+      const base = Number.isFinite(playback.position) ? Math.max(0, playback.position) : 0;
+      if (playback.state !== 'playing' || !Number.isFinite(playback.updatedAt)) return base;
+      const position = base + ((now - playback.updatedAt) / 1000) * (playback.rate || 1);
+      return Number.isFinite(position) ? Math.max(0, position) : base;
     },
     [playback],
   );

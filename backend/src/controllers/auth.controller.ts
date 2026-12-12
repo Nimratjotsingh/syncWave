@@ -11,11 +11,16 @@ const meta = (req: Request) => ({
 export const authController = {
   async register(req: Request, res: Response) {
     const body = req.body as RegisterInput;
-    const result = await authService.register(body, meta(req));
+    const result = await authService.register({
+      email: body.email,
+      password: body.password,
+      username: body.username,
+      displayName: body.displayName,
+    });
     res.status(201).json({
       success: true,
       data: result,
-      message: 'Account created. Check your email to verify your address.',
+      message: 'Account created. Check your email for the 6-digit code.',
     });
   },
 
@@ -56,13 +61,17 @@ export const authController = {
   },
 
   async verifyEmail(req: Request, res: Response) {
-    await authService.verifyEmail(req.body.token);
+    await authService.verifyEmail(req.body);
     res.json({ success: true, message: 'Email verified' });
   },
 
   async resendVerification(req: Request, res: Response) {
-    const result = await authService.resendVerification(authId(req));
-    res.json({ success: true, data: result });
+    const result = await authService.resendVerification(req.body.email);
+    res.json({
+      success: true,
+      data: result,
+      message: 'If that email needs verification, a new code has been sent.',
+    });
   },
 
   async sessions(req: Request, res: Response) {

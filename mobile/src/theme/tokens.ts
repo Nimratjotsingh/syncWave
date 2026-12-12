@@ -41,6 +41,7 @@ export interface ThemeColors {
   success: string;
   warning: string;
   danger: string;
+  dangerSoft: string;
   online: string;
 
   bubbleMine: string;
@@ -118,6 +119,7 @@ export const lightTheme: Theme = {
     success: '#18A06A',
     warning: '#D08A00',
     danger: '#D93A45',
+    dangerSoft: 'rgba(217,58,69,0.10)',
     online: '#22C55E',
 
     bubbleMine: 'rgba(35,42,58,0.92)',
@@ -164,6 +166,7 @@ export const darkTheme: Theme = {
     success: '#3DDC97',
     warning: '#F5C451',
     danger: '#FF6B76',
+    dangerSoft: 'rgba(255,107,118,0.14)',
     online: '#3DDC97',
 
     bubbleMine: 'rgba(110,155,255,0.92)',

@@ -14,10 +14,14 @@ party stream is ever extracted.
 
 ```
 backend/   Express + Mongoose + Socket.IO API (TypeScript)
+website/   Marketing site and content admin panel (served by the API)
 mobile/    Expo SDK 58 / React Native app (TypeScript, Liquid Glass UI)
 docker/    docker-compose stack and nginx reverse proxy
 docs/      Architecture, API, socket events, database, deployment, voice, mobile
 ```
+
+The API, the website and its admin panel run in **one Node process on one
+port**. There is no separate website server to start.
 
 ## Features
 
@@ -46,26 +50,37 @@ Prerequisites: Node 22.13+, npm 10+, MongoDB 6+ (local or Atlas), and optionally
 Redis. For the mobile app: Node 22.13+, the Expo Go app (or a development build),
 and an Android emulator / iOS simulator / physical device.
 
-### 1. Backend
+### 1. API + website (one command)
+
+From the repository root:
 
 ```bash
-cd backend
-npm install
-cp .env.example .env        # replace JWT secrets
+npm run setup               # installs the backend dependencies
+cp backend/.env.example backend/.env   # replace the secrets
 npm run dev                 # http://localhost:4000
 ```
+
+That one server gives you:
+
+- website: `http://localhost:4000/`
+- admin panel: `http://localhost:4000/admin` (password from `ADMIN_PASSWORD`)
+- API and Socket.IO: `http://localhost:4000/api/...`, `/socket.io`
+- health check: `http://localhost:4000/health`
 
 MongoDB must be reachable at `MONGODB_URI` (default
 `mongodb://127.0.0.1:27017/syncwave`). Redis is optional; without `REDIS_URL`
 the app uses an in-process cache adapter (fine for one instance, not for a
-cluster).
+cluster). Set `SERVE_SITE=false` in `backend/.env` to run the API alone.
 
-Docker alternative:
+The website files still run by themselves if needed:
+`cd website && node server.mjs` (default port 4300).
+
+Docker alternative (API, website, MongoDB, Redis and nginx):
 
 ```bash
-cp backend/.env.example backend/.env    # replace JWT secrets
+cp backend/.env.example backend/.env    # replace JWT secrets and ADMIN_PASSWORD
 docker compose -f docker/docker-compose.yml up --build
-# API: http://localhost:8080 (nginx) or http://localhost:4000
+# Site, admin and API: http://localhost:8080 (nginx) or http://localhost:4000
 ```
 
 ### 2. Mobile
@@ -84,8 +99,9 @@ Android emulator. A physical device needs the computer's LAN address.
 ### Checks
 
 ```bash
-cd backend  && npm run typecheck && npm run test:unit
-cd mobile   && npm run typecheck
+npm run typecheck           # backend + website types
+cd backend && npm run test:unit
+cd mobile && npm run typecheck
 ```
 
 ## Playback without keys

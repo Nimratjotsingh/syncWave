@@ -194,16 +194,17 @@ export function measureDrift(
   };
 }
 
-/** Reconciliation payload sent while playing (cheap, no DB write). */
+/**
+ * Reconciliation snapshot sent while playing (cheap, no DB write).
+ *
+ * It must be a complete PlaybackSnapshot: clients replace their stored playback
+ * with whatever arrives on `playback:sync`, so a partial tick (no `updatedAt`,
+ * no `media`) would make their expected position NaN and seek the room back to
+ * zero on every interval.
+ */
 export function tickSnapshot(
   room: PlaybackLike & { currentMedia?: MediaLike | null },
   now = Date.now(),
-) {
-  return {
-    position: currentPosition(room, now, room.currentMedia?.duration),
-    state: room.playbackState,
-    rate: room.playbackRate || 1,
-    revision: room.playbackRevision,
-    serverTime: now,
-  };
+): PlaybackSnapshot {
+  return snapshotOf(room, now, room.currentMedia?.duration);
 }

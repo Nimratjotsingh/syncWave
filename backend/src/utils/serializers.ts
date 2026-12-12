@@ -96,6 +96,7 @@ export function roomMemberDto(m: IWatchRoom['members'][number]) {
     username: populated?.username ?? null,
     displayName: populated?.displayName ?? null,
     avatar: populated?.avatar ?? null,
+    isOnline: Boolean(populated?.isOnline),
   };
 }
 

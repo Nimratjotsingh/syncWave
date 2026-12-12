@@ -3,7 +3,7 @@ import type { Socket } from 'socket.io-client';
 import { qk } from '../api/queryClient';
 import { useRoomStore } from '../store/roomStore';
 import { useMiniPlayerStore } from '../store/miniPlayerStore';
-import type { LiveReaction, Message, Playback, QueueItem, Room } from '../types';
+import type { LiveReaction, Message, Playback, QueueItem, Room, RoomMember } from '../types';
 
 type MessagePage = { items: Message[]; nextCursor?: string | null };
 
@@ -128,17 +128,23 @@ export function attachEventBridge(socket: Socket, client: QueryClient): () => vo
 
   /* -------------------------------- rooms ------------------------------- */
   cleanups.push(
-    on<{ roomId: string; member: never; participantCount: number }>('room:member-joined', (payload) => {
+    on<{ roomId: string; member: RoomMember; participantCount?: number }>('room:member-joined', (payload) => {
       if (payload.roomId !== useRoomStore.getState().roomId) return;
       if (payload.member) useRoomStore.getState().addMember(payload.member);
+      if (typeof payload.participantCount === 'number') {
+        useRoomStore.getState().setParticipantCount(payload.participantCount);
+      }
       void client.invalidateQueries({ queryKey: qk.room(payload.roomId) });
     }),
   );
 
   cleanups.push(
-    on<{ roomId: string; userId: string }>('room:member-left', (payload) => {
+    on<{ roomId: string; userId: string; participantCount?: number }>('room:member-left', (payload) => {
       if (payload.roomId !== useRoomStore.getState().roomId) return;
       useRoomStore.getState().removeMember(payload.userId);
+      if (typeof payload.participantCount === 'number') {
+        useRoomStore.getState().setParticipantCount(payload.participantCount);
+      }
     }),
   );
 
@@ -150,8 +156,11 @@ export function attachEventBridge(socket: Socket, client: QueryClient): () => vo
   );
 
   cleanups.push(
-    on<{ roomId: string; room?: Room }>('room:updated', (payload) => {
+    on<{ roomId: string; room?: Room; participantCount?: number }>('room:updated', (payload) => {
       if (payload.room) useRoomStore.getState().setRoom({ ...payload.room, queue: useRoomStore.getState().queue });
+      else if (typeof payload.participantCount === 'number') {
+        useRoomStore.getState().setParticipantCount(payload.participantCount);
+      }
       void client.invalidateQueries({ queryKey: qk.room(payload.roomId) });
     }),
   );

@@ -24,8 +24,8 @@
     "android": {
       "package": "app.syncwave.mobile",
       "adaptiveIcon": {
-        "backgroundColor": "#050506",
-        "foregroundImage": "./assets/icon.png"
+        "backgroundColor": "#17181b",
+        "foregroundImage": "./assets/adaptive-icon.png"
       },
       "permissions": [
         "RECORD_AUDIO",

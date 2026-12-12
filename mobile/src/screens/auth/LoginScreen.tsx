@@ -5,6 +5,7 @@ import { Screen } from '../../components/Screen';
 import { GlassHeader } from '../../components/glass/GlassHeader';
 import { GlassInput } from '../../components/glass/GlassInput';
 import { GlassButton } from '../../components/glass/GlassButton';
+import { ApiError } from '../../api/client';
 import { useAuthStore } from '../../store/authStore';
 import { useTheme } from '../../theme/ThemeProvider';
 import type { RootStackParamList } from '../../navigation/types';
@@ -29,7 +30,13 @@ export function LoginScreen({ navigation }: NativeStackScreenProps<RootStackPara
     setLocalError(null);
     try {
       await signIn(email, password);
-    } catch {
+    } catch (err) {
+      // An unverified account gets a code screen instead of a session.
+      if (err instanceof ApiError && err.code === 'EMAIL_NOT_VERIFIED') {
+        const details = err.details as { email?: string } | undefined;
+        navigation.navigate('VerifyEmail', { email: details?.email ?? email.trim().toLowerCase() });
+        return;
+      }
       /* store holds the message */
     }
   };

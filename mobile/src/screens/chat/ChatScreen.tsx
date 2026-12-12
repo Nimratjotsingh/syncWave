@@ -19,6 +19,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ImagePicker from 'expo-image-picker';
 import * as DocumentPicker from 'expo-document-picker';
 import * as Clipboard from 'expo-clipboard';
+import { ImagePlus, Info, Paperclip, Send, X } from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassHeader } from '../../components/glass/GlassHeader';
 import { GlassSurface } from '../../components/glass/GlassSurface';
@@ -28,6 +29,9 @@ import { GlassInput } from '../../components/glass/GlassInput';
 import { GlassModal } from '../../components/glass/GlassModal';
 import { MessageBubble } from '../../components/MessageBubble';
 import { EmojiPicker } from '../../components/EmojiPicker';
+import { FullScreenEmoji } from '../../components/FullScreenEmoji';
+import { ConnectionBanner } from '../../components/ConnectionBanner';
+import { useConnectionStatus } from '../../hooks/useConnectionStatus';
 import { ScreenBackground } from '../../components/glass/ScreenBackground';
 import { chatApi, uploadApi } from '../../api/endpoints';
 import { qk } from '../../api/queryClient';
@@ -62,6 +66,8 @@ export function ChatScreen({ route, navigation }: Props) {
   const [selected, setSelected] = useState<Message | null>(null);
   const [showEmoji, setShowEmoji] = useState(false);
   const [typingNames, setTypingNames] = useState<string[]>([]);
+  const [bigEmoji, setBigEmoji] = useState<{ emoji: string; key: number } | null>(null);
+  const connection = useConnectionStatus();
   const [preview, setPreview] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [editing, setEditing] = useState<Message | null>(null);
@@ -78,6 +84,12 @@ export function ChatScreen({ route, navigation }: Props) {
   useEffect(() => {
     void chatApi.read(conversationId).catch(() => undefined);
   }, [conversationId]);
+
+  useEffect(() => {
+    if (!bigEmoji) return;
+    const timer = setTimeout(() => setBigEmoji(null), 1600);
+    return () => clearTimeout(timer);
+  }, [bigEmoji]);
 
   useEffect(() => {
     if (cursor === undefined && messages.data) setCursor(messages.data.nextCursor ?? null);
@@ -279,6 +291,7 @@ export function ChatScreen({ route, navigation }: Props) {
   const react = async (emoji: string) => {
     if (!selected || selected.id === selected.clientId) return;
     setShowEmoji(false);
+    setBigEmoji({ emoji, key: Date.now() });
     try {
       const result = await chatApi.react(selected.id, emoji);
       const targetId = selected.id;
@@ -308,10 +321,12 @@ export function ChatScreen({ route, navigation }: Props) {
         onBack={() => navigation.goBack()}
         right={
           <Pressable onPress={() => navigation.navigate('ChatDetails', { conversationId })} hitSlop={8} accessibilityLabel="Chat details">
-            <Text style={{ color: colors.textSecondary, fontSize: 20 }}>ⓘ</Text>
+            <Info size={20} color={colors.textSecondary} />
           </Pressable>
         }
       />
+
+      <ConnectionBanner status={connection} />
 
       <KeyboardAvoidingView
         style={{ flex: 1 }}
@@ -388,8 +403,8 @@ export function ChatScreen({ route, navigation }: Props) {
               {replyTo.content || 'Attachment'}
             </Text>
           </View>
-          <Pressable onPress={() => setReplyTo(null)} hitSlop={8}>
-            <Text style={{ color: colors.textMuted, fontSize: 16 }}>×</Text>
+          <Pressable onPress={() => setReplyTo(null)} hitSlop={8} accessibilityLabel="Cancel reply">
+            <X size={16} color={colors.textMuted} />
           </Pressable>
         </View>
       ) : null}
@@ -408,10 +423,14 @@ export function ChatScreen({ route, navigation }: Props) {
         }}
       >
         <Pressable onPress={pickImage} disabled={uploading} hitSlop={6} accessibilityLabel="Send photo" style={styles.tool}>
-          <Text style={{ color: colors.textSecondary, fontSize: 18 }}>{uploading ? '…' : '▢'}</Text>
+          {uploading ? (
+            <ActivityIndicator size="small" color={colors.textSecondary} />
+          ) : (
+            <ImagePlus size={19} color={colors.textSecondary} />
+          )}
         </Pressable>
         <Pressable onPress={pickFile} disabled={uploading} hitSlop={6} accessibilityLabel="Send file" style={styles.tool}>
-          <Text style={{ color: colors.textSecondary, fontSize: 16 }}>⌘</Text>
+          <Paperclip size={18} color={colors.textSecondary} />
         </Pressable>
         <View
           style={{
@@ -449,17 +468,25 @@ export function ChatScreen({ route, navigation }: Props) {
             backgroundColor: draft.trim() ? colors.text : colors.glassSubtle,
           }}
         >
-          <Text style={{ color: draft.trim() ? colors.textInverse : colors.textMuted, fontSize: 15 }}>↑</Text>
+          <Send size={17} color={draft.trim() ? colors.textInverse : colors.textMuted} />
         </Pressable>
       </View>
       </KeyboardAvoidingView>
 
       <GlassBottomSheet
-        visible={selected !== null && !showEmoji}
-        onClose={() => setSelected(null)}
-        title="Message"
-        heightRatio={0.42}
+        visible={selected !== null}
+        onClose={() => {
+          setShowEmoji(false);
+          setSelected(null);
+        }}
+        title={showEmoji ? 'Add a reaction' : 'Message'}
+        heightRatio={showEmoji ? 0.62 : 0.46}
       >
+        {showEmoji ? (
+          <View style={{ flex: 1, paddingHorizontal: 20, paddingBottom: 20 }}>
+            <EmojiPicker onSelect={react} columns={7} />
+          </View>
+        ) : (
         <View style={{ paddingHorizontal: 20, gap: 4 }}>
           <SheetAction
             label="React"
@@ -519,12 +546,7 @@ export function ChatScreen({ route, navigation }: Props) {
             />
           ) : null}
         </View>
-      </GlassBottomSheet>
-
-      <GlassBottomSheet visible={showEmoji} onClose={() => setShowEmoji(false)} title="Add a reaction" heightRatio={0.6}>
-        <View style={{ paddingHorizontal: 20, paddingBottom: 20 }}>
-          <EmojiPicker onSelect={react} columns={7} />
-        </View>
+        )}
       </GlassBottomSheet>
 
       <GlassModal
@@ -564,6 +586,8 @@ export function ChatScreen({ route, navigation }: Props) {
           {preview ? <RNImage source={{ uri: preview }} style={{ width: '100%', height: '100%' }} resizeMode="contain" /> : null}
         </Pressable>
       </Modal>
+
+      {bigEmoji ? <FullScreenEmoji key={bigEmoji.key} emoji={bigEmoji.emoji} /> : null}
     </ScreenBackground>
   );
 }

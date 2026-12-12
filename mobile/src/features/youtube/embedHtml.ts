@@ -108,6 +108,10 @@ export function buildYouTubeEmbedHtml(options: EmbedOptions): string {
             duration: safeDuration(),
           });
         },
+        // Still supported even though apps can no longer set a quality.
+        onPlaybackQualityChange: function (event) {
+          post({ source: 'youtube', event: 'quality', quality: event.data });
+        },
         onError: function (event) {
           showFallback('player-error:' + event.data);
         }

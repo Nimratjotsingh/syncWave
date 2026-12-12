@@ -17,19 +17,28 @@ import type {
   UserSettings,
 } from '../types';
 
+export interface RegisterResult {
+  user: User;
+  requiresVerification: true;
+  email: string;
+  devTokens?: { emailVerificationCode?: string };
+}
+
 export const authApi = {
   login: (email: string, password: string) =>
     api.post<AuthResult>('/auth/login', { email, password }),
   register: (input: { email: string; password: string; username: string; displayName: string }) =>
-    api.post<AuthResult>('/auth/register', input),
+    api.post<RegisterResult>('/auth/register', input),
   google: (idToken: string) => api.post<AuthResult>('/auth/google', { idToken }),
   logout: (refreshToken?: string, allDevices = false) =>
     api.post<{ loggedOut: boolean }>('/auth/logout', { refreshToken, allDevices }),
   forgotPassword: (email: string) => api.post<{ devToken?: string }>('/auth/forgot-password', { email }),
   resetPassword: (token: string, password: string) =>
     api.post<null>('/auth/reset-password', { token, password }),
-  verifyEmail: (token: string) => api.post<null>('/auth/verify-email', { token }),
-  resendVerification: () => api.post<{ devToken?: string }>('/auth/resend-verification', {}),
+  verifyEmail: (email: string, code: string) =>
+    api.post<null>('/auth/verify-email', { email, code }),
+  resendVerification: (email: string) =>
+    api.post<{ devCode?: string }>('/auth/resend-verification', { email }),
   sessions: () =>
     api.get<{ items: { id: string; createdAt: string; expiresAt: string; userAgent?: string; ip?: string }[] }>(
       '/auth/sessions',

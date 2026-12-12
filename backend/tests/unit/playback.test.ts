@@ -5,6 +5,7 @@ import {
   DRIFT_THRESHOLD_SECONDS,
   measureDrift,
   snapshotOf,
+  tickSnapshot,
 } from '../../src/services/playback';
 
 const baseRoom = {
@@ -74,6 +75,30 @@ describe('playback engine', () => {
     expect(snap.updatedAt).toBe(7000);
     expect(snap.revision).toBe(3);
     expect(snap.source).toBe('none');
+  });
+
+  it('sends a complete snapshot for reconciliation ticks', () => {
+    // A partial tick used to wipe `updatedAt`/`media` on clients and seek the
+    // video back to zero every interval.
+    const media = {
+      provider: 'youtube' as const,
+      mediaType: 'video' as const,
+      mediaId: 'abc123',
+      url: 'https://www.youtube.com/watch?v=abc123',
+      title: 'Demo',
+      duration: 300,
+    };
+    const snap = tickSnapshot({ ...baseRoom, currentMedia: media }, 8000);
+
+    expect(snap).toMatchObject({
+      state: 'playing',
+      updatedAt: 8000,
+      revision: 3,
+      source: 'youtube',
+      media: { mediaId: 'abc123', duration: 300 },
+    });
+    expect(snap.position).toBeCloseTo(18, 3);
+    expect(Number.isFinite(snap.updatedAt)).toBe(true);
   });
 
   it('serializes currentMedia to public fields, not subdocument internals', () => {

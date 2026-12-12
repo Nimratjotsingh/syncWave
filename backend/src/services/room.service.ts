@@ -331,6 +331,7 @@ export const roomService = {
         username: user?.username ?? null,
         displayName: user?.displayName ?? null,
         avatar: user?.avatar ?? null,
+        isOnline: true,
       },
       participantCount: room.members.length,
     });

@@ -27,6 +27,7 @@ interface RoomState {
   setMembers: (members: RoomMember[]) => void;
   addMember: (member: RoomMember) => void;
   removeMember: (userId: string) => void;
+  setParticipantCount: (count: number) => void;
   setPresence: (userId: string, online: boolean) => void;
   setTyping: (userId: string, username: string) => void;
   clearTyping: () => void;
@@ -57,7 +58,8 @@ export const useRoomStore = create<RoomState>((set, get) => ({
       roomId: room.id,
       room,
       members: room.members ?? [],
-      onlineIds: (room.members ?? []).map((m) => m.userId),
+      // Presence dots come from the server's online flag, not from membership.
+      onlineIds: (room.members ?? []).filter((m) => m.isOnline).map((m) => m.userId),
       playback: room.playback ?? null,
       queue: room.queue ?? [],
       reactions: [],
@@ -84,11 +86,38 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   },
 
   setRoom(room) {
-    set({ room, members: room.members ?? get().members });
+    const members = room.members ?? get().members;
+    const memberIds = new Set(members.map((m) => m.userId));
+    const onlineIds = get().onlineIds.filter((id) => memberIds.has(id));
+    for (const member of members) {
+      if (member.isOnline && !onlineIds.includes(member.userId)) onlineIds.push(member.userId);
+    }
+    set({
+      room: { ...room, members, participantCount: members.length },
+      members,
+      onlineIds,
+    });
   },
 
   setPlayback(playback) {
-    set({ playback, lastSyncAt: Date.now(), syncQuality: 'synced' });
+    // Snapshots can arrive partially (older servers sent reconciliation ticks
+    // without `updatedAt` or `media`). Merge them, because replacing the whole
+    // object makes expectedPosition() NaN and restarts the video at zero.
+    const previous = get().playback;
+    const { serverTime } = playback as Playback & { serverTime?: number };
+    const updatedAt = Number.isFinite(playback.updatedAt)
+      ? playback.updatedAt
+      : Number.isFinite(serverTime)
+        ? (serverTime as number)
+        : Date.now();
+    const media = Object.prototype.hasOwnProperty.call(playback, 'media')
+      ? (playback.media ?? null)
+      : (previous?.media ?? null);
+    set({
+      playback: { ...(previous ?? ({} as Playback)), ...playback, updatedAt, media },
+      lastSyncAt: Date.now(),
+      syncQuality: 'synced',
+    });
   },
 
   setQueue(queue) {
@@ -118,15 +147,37 @@ export const useRoomStore = create<RoomState>((set, get) => ({
   },
 
   addMember(member) {
-    if (get().members.some((m) => m.userId === member.userId)) return;
-    set({ members: [...get().members, member] });
+    const existing = get().members.find((m) => m.userId === member.userId);
+    const members = existing
+      ? get().members.map((m) => (m.userId === member.userId ? { ...m, ...member } : m))
+      : [...get().members, member];
+    const room = get().room;
+    // A join event means the member is connected, so the presence dot lights up.
+    const isOnline = member.isOnline ?? true;
+    // Keep the count bubble and the avatar strip in step with membership.
+    set({
+      members,
+      room: room ? { ...room, members, participantCount: members.length } : room,
+      onlineIds:
+        isOnline && !get().onlineIds.includes(member.userId)
+          ? [...get().onlineIds, member.userId]
+          : get().onlineIds,
+    });
   },
 
   removeMember(userId) {
+    const members = get().members.filter((m) => m.userId !== userId);
+    const room = get().room;
     set({
-      members: get().members.filter((m) => m.userId !== userId),
+      members,
+      room: room ? { ...room, members, participantCount: members.length } : room,
       onlineIds: get().onlineIds.filter((id) => id !== userId),
     });
+  },
+
+  setParticipantCount(count) {
+    const room = get().room;
+    set({ room: room ? { ...room, participantCount: count } : room });
   },
 
   setPresence(userId, online) {

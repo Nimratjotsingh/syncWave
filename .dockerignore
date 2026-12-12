@@ -1,0 +1,17 @@
+# Docker builds from the repository root so the image holds the API (backend/)
+# and the website (website/). Keep only what the image needs.
+**/node_modules
+backend/dist
+backend/tests
+backend/uploads
+mobile
+docker
+docs
+.git
+.github
+**/.env
+**/.env.*
+website/data
+website/public/uploads
+**/*.log
+**/.DS_Store

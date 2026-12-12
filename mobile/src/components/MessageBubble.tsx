@@ -1,6 +1,7 @@
 import React from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
+import { AlertCircle, Check, CheckCheck, Clock, File, Music, Video } from 'lucide-react-native';
 import { useTheme } from '../theme/ThemeProvider';
 import { formatMessageTime } from '../lib/format';
 import type { Message } from '../types';
@@ -9,13 +10,13 @@ const styles = StyleSheet.create({
   bubble: { overflow: 'hidden' },
 });
 
-const STATUS_GLYPH: Record<string, string> = {
-  sending: '○',
-  sent: '✓',
-  delivered: '✓✓',
-  read: '✓✓',
-  failed: '!',
-};
+function StatusIcon({ status, color }: { status: Message['status']; color: string }) {
+  if (status === 'sending') return <Clock size={10} color={color} />;
+  if (status === 'sent') return <Check size={11} color={color} />;
+  if (status === 'delivered' || status === 'read') return <CheckCheck size={11} color={color} />;
+  if (status === 'failed') return <AlertCircle size={11} color={color} />;
+  return null;
+}
 
 export function MessageBubble({
   message,
@@ -110,9 +111,13 @@ export function MessageBubble({
 
         {hasMedia && !isImage && message.mediaUrl ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 2 }}>
-            <Text style={{ fontSize: 16, color: mine ? colors.bubbleMineText : colors.accent }}>
-              {message.messageType === 'audio' ? '♫' : message.messageType === 'video' ? '▷' : '⌘'}
-            </Text>
+            {message.messageType === 'audio' ? (
+              <Music size={16} color={mine ? colors.bubbleMineText : colors.accent} />
+            ) : message.messageType === 'video' ? (
+              <Video size={16} color={mine ? colors.bubbleMineText : colors.accent} />
+            ) : (
+              <File size={16} color={mine ? colors.bubbleMineText : colors.accent} />
+            )}
             <Text numberOfLines={1} style={{ color: mine ? colors.bubbleMineText : colors.accent, fontSize: 13, fontWeight: '600' }}>
               {String((message.mediaMeta?.name as string) ?? message.mediaUrl)}
             </Text>
@@ -143,15 +148,12 @@ export function MessageBubble({
             {formatMessageTime(message.createdAt)}
           </Text>
           {mine && message.status ? (
-            <Text
-              style={{
-                color: message.status === 'read' ? colors.online : mine ? colors.bubbleMineText : colors.textMuted,
-                fontSize: 10,
-                opacity: 0.9,
-              }}
-            >
-              {STATUS_GLYPH[message.status] ?? ''}
-            </Text>
+            <View style={{ opacity: 0.9 }}>
+              <StatusIcon
+                status={message.status}
+                color={message.status === 'read' ? colors.online : colors.bubbleMineText}
+              />
+            </View>
           ) : null}
         </View>
       </Pressable>

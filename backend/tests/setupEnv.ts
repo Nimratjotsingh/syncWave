@@ -1,4 +1,6 @@
 process.env.NODE_ENV = 'test';
+// The developer shell may export PORT=0; app config requires a real port.
+process.env.PORT = '4000';
 process.env.MONGODB_URI = process.env.TEST_MONGODB_URI ?? 'mongodb://127.0.0.1:27017/syncwave_test';
 process.env.JWT_ACCESS_SECRET = 'test-access-secret-0123456789abcdef';
 process.env.JWT_REFRESH_SECRET = 'test-refresh-secret-0123456789abcdef';

@@ -42,8 +42,19 @@ export const resetPasswordSchema = z.object({
   password,
 });
 
-export const verifyEmailSchema = z.object({
-  token: z.string().min(20).max(500),
+export const verifyEmailSchema = z
+  .object({
+    // token stays accepted so older verification emails still work once.
+    token: z.string().min(20).max(500).optional(),
+    email: z.string().email().max(254).transform((v) => v.toLowerCase().trim()).optional(),
+    code: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code').optional(),
+  })
+  .refine((v) => Boolean(v.token) || (Boolean(v.email) && Boolean(v.code)), {
+    message: 'Enter your email and the 6-digit code',
+  });
+
+export const resendVerificationSchema = z.object({
+  email: z.string().email().max(254).transform((v) => v.toLowerCase().trim()),
 });
 
 export const googleAuthSchema = z.object({

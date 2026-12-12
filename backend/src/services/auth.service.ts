@@ -4,15 +4,17 @@ import { cache } from '../config/cache';
 import { env } from '../config/env';
 import { logger } from '../config/logger';
 import { RefreshToken } from '../models/RefreshToken';
-import { User } from '../models/User';
-import { badRequest, conflict, unauthorized } from '../utils/errors';
-import { randomToken, sha256 } from '../utils/crypto';
+import { User, type IUser } from '../models/User';
+import { AppError, badRequest, conflict, forbidden, unauthorized } from '../utils/errors';
+import { randomDigits, randomToken, safeEqual, sha256 } from '../utils/crypto';
 import { mintRefreshToken, signAccessToken } from '../utils/tokens';
 import { publicUser } from '../utils/serializers';
 import { sendPasswordResetEmail, sendVerificationEmail } from './mailer';
 
 const BCRYPT_ROUNDS = 12;
 const MAX_ACTIVE_SESSIONS = 10;
+const VERIFICATION_TTL_MS = 10 * 60 * 1000;
+const MAX_VERIFICATION_ATTEMPTS = 5;
 
 export interface SessionMeta {
   userAgent?: string;
@@ -24,7 +26,14 @@ export interface AuthResult {
   accessToken: string;
   refreshToken: string;
   expiresIn: number;
-  devTokens?: { emailVerificationToken?: string; passwordResetToken?: string };
+  devTokens?: { passwordResetToken?: string };
+}
+
+export interface RegisterResult {
+  user: ReturnType<typeof publicUser>;
+  requiresVerification: true;
+  email: string;
+  devTokens?: { emailVerificationCode?: string };
 }
 
 async function issueTokens(userId: string, meta: SessionMeta, family?: string) {
@@ -62,11 +71,21 @@ async function trimSessions(userId: string) {
   }
 }
 
+async function markVerified(user: IUser): Promise<void> {
+  user.emailVerified = true;
+  user.emailVerificationTokenHash = undefined;
+  user.emailVerificationExpires = undefined;
+  user.emailVerificationAttempts = 0;
+  await user.save();
+}
+
 export const authService = {
-  async register(
-    input: { email: string; password: string; username: string; displayName: string },
-    meta: SessionMeta,
-  ): Promise<AuthResult> {
+  async register(input: {
+    email: string;
+    password: string;
+    username: string;
+    displayName: string;
+  }): Promise<RegisterResult> {
     const email = input.email.toLowerCase().trim();
     const username = input.username.toLowerCase().trim();
 
@@ -79,7 +98,7 @@ export const authService = {
     }
 
     const passwordHash = await bcrypt.hash(input.password, BCRYPT_ROUNDS);
-    const verificationToken = randomToken(32);
+    const verificationCode = randomDigits(6);
     const user = await User.create({
       email,
       username,
@@ -87,18 +106,19 @@ export const authService = {
       passwordHash,
       provider: 'local',
       emailVerified: false,
-      emailVerificationTokenHash: sha256(verificationToken),
-      emailVerificationExpires: new Date(Date.now() + 24 * 60 * 60 * 1000),
+      emailVerificationTokenHash: sha256(verificationCode),
+      emailVerificationExpires: new Date(Date.now() + VERIFICATION_TTL_MS),
+      emailVerificationAttempts: 0,
     });
 
-    void sendVerificationEmail(email, verificationToken);
-    const tokens = await issueTokens(String(user._id), meta);
-    await trimSessions(String(user._id));
+    void sendVerificationEmail(email, verificationCode);
 
+    // Sign-up does not create a session: the user must enter the code first.
     return {
       user: publicUser(user, { relation: 'self' }),
-      ...tokens,
-      devTokens: env.exposeDevTokens ? { emailVerificationToken: verificationToken } : undefined,
+      requiresVerification: true,
+      email,
+      devTokens: env.exposeDevTokens ? { emailVerificationCode: verificationCode } : undefined,
     };
   },
 
@@ -111,6 +131,15 @@ export const authService = {
     const ok = await bcrypt.compare(password, hash).catch(() => false);
     if (!user || !ok) throw unauthorized('Invalid email or password');
     if (!user.passwordHash) throw badRequest('This account uses Google sign-in. Continue with Google.');
+    if (user.suspendedAt) throw forbidden('Account suspended');
+    if (!user.emailVerified) {
+      throw new AppError(
+        403,
+        'EMAIL_NOT_VERIFIED',
+        'Verify your email before signing in. Check your inbox for the 6-digit code.',
+        { email: user.email },
+      );
+    }
 
     const tokens = await issueTokens(String(user._id), meta);
     await trimSessions(String(user._id));
@@ -221,29 +250,54 @@ export const authService = {
     await cache.del(`auth:user:${String(user._id)}`);
   },
 
-  async verifyEmail(token: string): Promise<void> {
-    const user = await User.findOne({
-      emailVerificationTokenHash: sha256(token),
-      emailVerificationExpires: { $gt: new Date() },
-      deletedAt: null,
-    }).select('+emailVerificationTokenHash +emailVerificationExpires');
-    if (!user) throw badRequest('Invalid or expired verification link');
-    user.emailVerified = true;
-    user.emailVerificationTokenHash = undefined;
-    user.emailVerificationExpires = undefined;
-    await user.save();
+  /** Accepts the emailed 6-digit code; old token links still verify once. */
+  async verifyEmail(input: { email?: string; code?: string; token?: string }): Promise<void> {
+    if (input.token) {
+      const legacy = await User.findOne({
+        emailVerificationTokenHash: sha256(input.token),
+        emailVerificationExpires: { $gt: new Date() },
+        deletedAt: null,
+      }).select('+emailVerificationTokenHash +emailVerificationExpires');
+      if (!legacy) throw badRequest('Invalid or expired verification code');
+      await markVerified(legacy);
+      return;
+    }
+
+    const email = (input.email ?? '').toLowerCase().trim();
+    const code = (input.code ?? '').trim();
+    const user = await User.findOne({ email, deletedAt: null }).select(
+      '+emailVerificationTokenHash +emailVerificationExpires',
+    );
+    if (!user) throw badRequest('That code is not correct. Check the email and try again.');
+    if (user.emailVerified) return;
+    if (!user.emailVerificationTokenHash || !user.emailVerificationExpires) {
+      throw badRequest('Request a new code.');
+    }
+    if (user.emailVerificationExpires.getTime() <= Date.now()) {
+      throw badRequest('This code expired. Request a new one.');
+    }
+    if ((user.emailVerificationAttempts ?? 0) >= MAX_VERIFICATION_ATTEMPTS) {
+      throw badRequest('Too many attempts. Request a new code.');
+    }
+    if (!safeEqual(sha256(code), user.emailVerificationTokenHash)) {
+      user.emailVerificationAttempts = (user.emailVerificationAttempts ?? 0) + 1;
+      await user.save();
+      throw badRequest('That code is not correct. Check the email and try again.');
+    }
+    await markVerified(user);
   },
 
-  async resendVerification(userId: string): Promise<{ devToken?: string }> {
-    const user = await User.findById(userId);
-    if (!user) throw unauthorized();
-    if (user.emailVerified) throw badRequest('Email is already verified');
-    const token = randomToken(32);
-    user.emailVerificationTokenHash = sha256(token);
-    user.emailVerificationExpires = new Date(Date.now() + 24 * 60 * 60 * 1000);
+  /** Public: sends a fresh code when an unverified account matches. */
+  async resendVerification(email: string): Promise<{ devCode?: string }> {
+    const user = await User.findOne({ email: email.toLowerCase().trim(), deletedAt: null });
+    if (!user || user.emailVerified) return {};
+    const code = randomDigits(6);
+    user.emailVerificationTokenHash = sha256(code);
+    user.emailVerificationExpires = new Date(Date.now() + VERIFICATION_TTL_MS);
+    user.emailVerificationAttempts = 0;
     await user.save();
-    void sendVerificationEmail(user.email, token);
-    return env.exposeDevTokens ? { devToken: token } : {};
+    void sendVerificationEmail(user.email, code);
+    return env.exposeDevTokens ? { devCode: code } : {};
   },
 
   /**

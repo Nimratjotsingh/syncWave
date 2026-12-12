@@ -18,11 +18,15 @@ interface AuthState {
   user: User | null;
   error: string | null;
   busy: boolean;
-  devVerificationToken: string | null;
 
   bootstrap: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
-  register: (input: { email: string; password: string; username: string; displayName: string }) => Promise<void>;
+  register: (input: {
+    email: string;
+    password: string;
+    username: string;
+    displayName: string;
+  }) => Promise<{ email: string }>;
   signOut: (allDevices?: boolean) => Promise<void>;
   setUser: (user: User) => void;
   refreshUser: () => Promise<void>;
@@ -43,7 +47,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   error: null,
   busy: false,
-  devVerificationToken: null,
 
   async applyAuth(result) {
     setTokens({ accessToken: result.accessToken, refreshToken: result.refreshToken });
@@ -52,7 +55,6 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({
       status: 'signedIn',
       user: result.user,
-      devVerificationToken: result.devTokens?.emailVerificationToken ?? null,
       error: null,
     });
   },
@@ -93,8 +95,9 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   async register(input) {
     set({ busy: true, error: null });
     try {
+      // No session yet: the email code must be entered first.
       const result = await authApi.register(input);
-      await get().applyAuth(result);
+      return { email: result.email };
     } catch (err) {
       set({ error: messageFor(err) });
       throw err;

@@ -21,6 +21,8 @@ const schema = z.object({
   PORT: int(4000, 1),
   LOG_LEVEL: z.string().default('info'),
   PUBLIC_URL: z.string().default('http://localhost:4000'),
+  // Serve the marketing site and admin panel from this API process.
+  SERVE_SITE: bool(true),
 
   MONGODB_URI: z.string().min(1).default('mongodb://127.0.0.1:27017/syncwave'),
   JWT_ACCESS_SECRET: z.string().min(16).default('change-me-dev-access-secret-at-least-32-chars'),
@@ -45,9 +47,11 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().optional().default(''),
   S3_PUBLIC_URL: z.string().optional().default(''),
 
-  MAIL_DRIVER: z.enum(['console', 'smtp']).default('console'),
+  MAIL_DRIVER: z.enum(['console', 'smtp', 'resend']).default('console'),
   MAIL_FROM: z.string().default('SyncWave <no-reply@syncwave.local>'),
   SMTP_URL: z.string().optional().default(''),
+  RESEND_API_KEY: z.string().optional().default(''),
+  RESEND_FROM_EMAIL: z.string().optional().default(''),
   EXPOSE_DEV_TOKENS: bool(true),
 
   GOOGLE_CLIENT_ID: z.string().optional().default(''),

@@ -77,6 +77,7 @@ export interface RoomMember {
   role: 'owner' | 'moderator' | 'member';
   joinedAt: string;
   muted: boolean;
+  isOnline?: boolean;
 }
 
 export interface RoomPermissions {

@@ -1,11 +1,11 @@
-# SyncWave backend stack: API + MongoDB + Redis + nginx (WebSocket aware).
+# SyncWave stack: API + website (one process) + MongoDB + Redis + nginx.
 #
 #   cp backend/.env.example backend/.env   # then replace the JWT secrets
 #   docker compose -f docker/docker-compose.yml up --build
 #
-# The API is reachable at http://localhost:8080 (through nginx) and
-# http://localhost:4000 (direct). The React Native app is not containerised:
-# it is built and installed on a device/emulator.
+# The site, admin panel and API are all reachable at http://localhost:8080
+# (through nginx) and http://localhost:4000 (direct). The React Native app is
+# not containerised: it is built and installed on a device/emulator.
 
 services:
   mongo:
@@ -35,8 +35,8 @@ services:
 
   api:
     build:
-      context: ../backend
-      dockerfile: Dockerfile
+      context: ..
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
     env_file:
       - ../backend/.env
@@ -51,6 +51,8 @@ services:
       - "4000:4000"
     volumes:
       - uploads:/app/uploads
+      - site-data:/app/website/data
+      - site-uploads:/app/website/public/uploads
     depends_on:
       mongo:
         condition: service_healthy
@@ -71,3 +73,5 @@ volumes:
   mongo-data:
   redis-data:
   uploads:
+  site-data:
+  site-uploads:

@@ -2,7 +2,7 @@ import http from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdirSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { defaultContent } from './defaults.mjs';
 
@@ -28,7 +28,7 @@ if (existsSync(ENV_FILE)) {
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || 'syncwave-admin';
 const SESSION_HOURS = 12;
 // App backend used by the console for users, rooms, reports and analytics.
-const APP_API = (process.env.SYNCWAVE_API_URL || 'http://127.0.0.1:4000/api').replace(/\/$/, '');
+const APP_API = (process.env.SYNCWAVE_API_URL || `http://127.0.0.1:${process.env.PORT || 4000}/api`).replace(/\/$/, '');
 const APP_ADMIN_EMAIL = process.env.SYNCWAVE_ADMIN_EMAIL || 'demo@syncwave.app';
 const APP_ADMIN_PASSWORD = process.env.SYNCWAVE_ADMIN_PASSWORD || 'Demo1234';
 let appSession = { token: '', expiresAt: 0 };
@@ -323,7 +323,7 @@ function renderLanding(content) {
 <meta property="og:description" content="${esc(s.metaDescription)}" />
 <meta property="og:image" content="${esc(content.hero.image)}" />
 <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
-<link rel="stylesheet" href="/styles.css?v=3" />
+<link rel="stylesheet" href="/styles.css?v=4" />
 </head>
 <body style="--accent:${esc(s.accent)};--accent-2:${esc(s.accent2)}">
 <header class="nav" id="nav">
@@ -460,12 +460,101 @@ function renderLanding(content) {
 function renderMaintenance(content) {
   return `<!doctype html><html lang="en"><head><meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${esc(content.brand.name)}</title><link rel="stylesheet" href="/styles.css?v=3" /></head>
+<title>${esc(content.brand.name)}</title><link rel="stylesheet" href="/styles.css?v=4" /></head>
 <body style="--accent:${esc(content.settings.accent)};--accent-2:${esc(content.settings.accent2)}">
 <div class="maintenance"><img class="brand-mark big" src="/logo.svg" alt="" width="60" height="60" />
 <h1>${esc(content.brand.name)}</h1><p>${esc(content.settings.maintenanceMessage)}</p></div>
 </body></html>`;
 }
+
+/* ------------------------------------------------------------ email links */
+
+/** Shared shell for /verify-email, /reset-password and /forgot-password. */
+function renderAuthPage(content, page) {
+  const s = content.settings;
+  const forms = {
+    verify: `
+      <div class="auth-status" id="auth-status" data-tone="wait" role="status" hidden></div>
+      <form class="auth-form" id="auth-form">
+        <label>Email<input type="email" name="email" required autocomplete="email" placeholder="you@example.com" /></label>
+        <label>6-digit code<input inputmode="numeric" name="code" pattern="[0-9]{6}" maxlength="6" required autocomplete="one-time-code" placeholder="123456" /></label>
+        <button class="btn btn-primary" type="submit">Verify email</button>
+      </form>
+      <p class="auth-note" id="auth-note" role="status"></p>
+      <div class="auth-actions" id="auth-actions" hidden>
+        <a class="btn btn-primary" href="/">Back to ${esc(content.brand.name)}<span>→</span></a>
+      </div>`,
+    reset: `
+      <div class="auth-status" id="auth-status" data-tone="wait" hidden></div>
+      <form class="auth-form" id="auth-form" hidden>
+        <label>New password<input type="password" name="password" minlength="8" required autocomplete="new-password" /></label>
+        <label>Confirm new password<input type="password" name="confirm" minlength="8" required autocomplete="new-password" /></label>
+        <button class="btn btn-primary" type="submit">Save new password</button>
+      </form>
+      <p class="auth-note" id="auth-note" role="status"></p>`,
+    forgot: `
+      <div class="auth-status" id="auth-status" data-tone="wait" hidden></div>
+      <form class="auth-form" id="auth-form">
+        <label>Email<input type="email" name="email" required autocomplete="email" placeholder="you@example.com" /></label>
+        <button class="btn btn-primary" type="submit">Send reset link</button>
+      </form>
+      <p class="auth-note" id="auth-note" role="status"></p>`,
+  };
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>${esc(page.title)} · ${esc(s.siteTitle)}</title>
+<meta name="robots" content="noindex" />
+<meta name="theme-color" content="#fbfaf6" />
+<link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+<link rel="stylesheet" href="/styles.css?v=4" />
+</head>
+<body style="--accent:${esc(s.accent)};--accent-2:${esc(s.accent2)}" class="auth-body">
+<header class="nav auth-nav">
+  <a class="brand" href="/">
+    <img class="brand-mark" src="/logo.svg" alt="" width="32" height="32" />
+    <span>${esc(content.brand.name)}</span>
+  </a>
+</header>
+
+<main class="auth-page">
+  <section class="auth-card" data-auth-mode="${esc(page.mode)}">
+    <span class="eyebrow">${esc(page.eyebrow)}</span>
+    <h1>${esc(page.title)}</h1>
+    <p class="auth-sub">${esc(page.subtitle)}</p>
+    ${forms[page.mode]}
+    <p class="auth-foot">Need help? Write to <a href="mailto:${esc(content.settings.contactEmail)}">${esc(content.settings.contactEmail)}</a></p>
+  </section>
+</main>
+
+<script src="/auth.js" defer></script>
+</body>
+</html>`;
+}
+
+const AUTH_PAGES = {
+  '/verify-email': {
+    mode: 'verify',
+    eyebrow: 'Email check',
+    title: 'Verify your email',
+    subtitle: 'Enter the 6-digit code we mailed you to unlock rooms, friends and chat in the app.',
+  },
+  '/reset-password': {
+    mode: 'reset',
+    eyebrow: 'Account recovery',
+    title: 'Choose a new password',
+    subtitle: 'Use at least 8 characters. This link works once and expires after one hour.',
+  },
+  '/forgot-password': {
+    mode: 'forgot',
+    eyebrow: 'Account recovery',
+    title: 'Forgot your password?',
+    subtitle: 'Enter the email you use for SyncWave. We will send you a reset link.',
+  },
+};
 
 /* -------------------------------------------------------------------- admin */
 
@@ -528,7 +617,8 @@ function renderAdminShell(content) {
 
 /* ------------------------------------------------------------------- server */
 
-const server = http.createServer(async (req, res) => {
+/** Raw HTTP handler. Exported so the API server can mount the website. */
+async function handleSiteRequest(req, res) {
   const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
   const path = decodeURIComponent(url.pathname);
 
@@ -542,6 +632,11 @@ const server = http.createServer(async (req, res) => {
       db.prepare('INSERT INTO visits (path, at) VALUES (?, ?)').run('/', new Date().toISOString());
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       return res.end(renderLanding(content));
+    }
+
+    if (req.method === 'GET' && AUTH_PAGES[path]) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+      return res.end(renderAuthPage(loadContent(), AUTH_PAGES[path]));
     }
 
     if (req.method === 'GET' && path === '/admin') {
@@ -758,7 +853,10 @@ const server = http.createServer(async (req, res) => {
       if (serveFile(res, path)) return;
     }
 
-    if (req.method === 'GET' && ['/styles.css', '/app.js', '/admin.css', '/admin.js', '/logo.svg', '/mark.svg'].includes(path)) {
+    if (
+      req.method === 'GET' &&
+      ['/styles.css', '/app.js', '/auth.js', '/admin.css', '/admin.js', '/logo.svg', '/mark.svg'].includes(path)
+    ) {
       if (serveFile(res, path)) return;
     }
 
@@ -780,9 +878,16 @@ const server = http.createServer(async (req, res) => {
     if (!res.headersSent) sendJson(res, 500, { error: 'Something went wrong.' });
     else res.end();
   }
-});
+}
 
-server.listen(PORT, HOST, () => {
-  console.log(`[syncwave-site] http://${HOST}:${PORT}`);
-  console.log(`[syncwave-site] admin at http://${HOST}:${PORT}/admin`);
-});
+export { handleSiteRequest };
+
+// Standalone mode: `node server.mjs` still serves the site by itself.
+const isMain = process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url;
+if (isMain) {
+  const server = http.createServer(handleSiteRequest);
+  server.listen(PORT, HOST, () => {
+    console.log(`[syncwave-site] http://${HOST}:${PORT}`);
+    console.log(`[syncwave-site] admin at http://${HOST}:${PORT}/admin`);
+  });
+}

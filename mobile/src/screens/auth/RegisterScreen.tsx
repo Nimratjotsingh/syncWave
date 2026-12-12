@@ -46,7 +46,13 @@ export function RegisterScreen({ navigation }: NativeStackScreenProps<RootStackP
 
     setLocalError(null);
     try {
-      await register({ email: email.trim().toLowerCase(), password, username: cleanUser, displayName: cleanName });
+      const pending = await register({
+        email: email.trim().toLowerCase(),
+        password,
+        username: cleanUser,
+        displayName: cleanName,
+      });
+      navigation.navigate('VerifyEmail', { email: pending.email });
     } catch {
       /* store holds the message */
     }

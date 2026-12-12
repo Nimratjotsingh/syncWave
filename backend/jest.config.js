@@ -13,7 +13,7 @@ module.exports = {
           target: 'ES2022',
           module: 'commonjs',
           esModuleInterop: true,
-          strict: false,
+          strict: true,
           types: ['jest', 'node'],
         },
       },

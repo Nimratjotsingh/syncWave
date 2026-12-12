@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
+import { Music, Play } from 'lucide-react-native';
 import { GlassCard } from './glass/GlassCard';
 import { Avatar } from './glass/Avatar';
 import { useTheme } from '../theme/ThemeProvider';
@@ -39,8 +40,18 @@ export function RoomCard({ room, onPress, compact }: { room: Room; onPress?: () 
         )}
         <View style={[StyleSheet.absoluteFill, styles.scrim]} />
         <View style={styles.liveRow}>
-          <View style={[styles.liveDot, { backgroundColor: room.playback?.state === 'playing' ? colors.danger : colors.textMuted }]} />
-          <Text style={styles.liveText}>{room.playback?.state === 'playing' ? 'LIVE' : 'PAUSED'}</Text>
+          <View
+            style={[
+              styles.livePill,
+              { backgroundColor: room.playback?.state === 'playing' ? 'rgba(217,58,69,0.92)' : 'rgba(12,14,18,0.62)' },
+            ]}
+          >
+            <View style={[styles.liveDot, { backgroundColor: room.playback?.state === 'playing' ? '#fff' : 'rgba(255,255,255,0.7)' }]} />
+            <Text style={styles.liveText}>{room.playback?.state === 'playing' ? 'LIVE' : 'PAUSED'}</Text>
+          </View>
+          <View style={styles.countPill}>
+            <Text style={styles.countText}>{room.participantCount} watching</Text>
+          </View>
         </View>
         <View style={styles.bottomRow}>
           <View style={{ flex: 1 }}>
@@ -54,8 +65,15 @@ export function RoomCard({ room, onPress, compact }: { room: Room; onPress?: () 
         </View>
       </View>
       <View style={styles.footer}>
+        {media ? (
+          media.mediaType === 'audio' ? (
+            <Music size={13} color={colors.textMuted} />
+          ) : (
+            <Play size={13} color={colors.textMuted} />
+          )
+        ) : null}
         <Text numberOfLines={1} style={{ flex: 1, color: colors.textSecondary, fontSize: 12 }}>
-          {media ? `${media.mediaType === 'audio' ? '♪' : '▷'} ${media.title}` : 'Nothing playing yet'}
+          {media ? media.title : 'Nothing playing yet'}
         </Text>
         {friends.length ? (
           <View style={styles.friends}>
@@ -76,9 +94,19 @@ export function RoomCard({ room, onPress, compact }: { room: Room; onPress?: () 
 
 const styles = StyleSheet.create({
   scrim: { backgroundColor: 'rgba(6,8,12,0.42)' },
-  liveRow: { position: 'absolute', top: 10, left: 12, flexDirection: 'row', alignItems: 'center', gap: 5 },
-  liveDot: { width: 7, height: 7, borderRadius: 4 },
-  liveText: { color: '#fff', fontSize: 10, fontWeight: '800', letterSpacing: 1 },
+  liveRow: { position: 'absolute', top: 10, left: 12, right: 12, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  livePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 999,
+  },
+  liveDot: { width: 6, height: 6, borderRadius: 3 },
+  liveText: { color: '#fff', fontSize: 9, fontWeight: '800', letterSpacing: 0.8 },
+  countPill: { backgroundColor: 'rgba(12,14,18,0.55)', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
+  countText: { color: '#fff', fontSize: 9, fontWeight: '600' },
   bottomRow: { position: 'absolute', left: 14, right: 14, bottom: 12, flexDirection: 'row', alignItems: 'flex-end' },
   title: { color: '#fff', fontSize: 16, fontWeight: '700', letterSpacing: -0.2 },
   subtitle: { color: 'rgba(255,255,255,0.78)', fontSize: 11, marginTop: 3 },

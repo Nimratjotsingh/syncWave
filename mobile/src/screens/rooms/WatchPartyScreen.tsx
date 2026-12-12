@@ -17,18 +17,38 @@ import { useQuery } from '@tanstack/react-query';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as ScreenOrientation from 'expo-screen-orientation';
 import { Image } from 'expo-image';
+import {
+  Gauge,
+  ListVideo,
+  Maximize,
+  Mic,
+  Minimize,
+  Monitor,
+  Music,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  Settings,
+  SmilePlus,
+  X,
+} from 'lucide-react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { GlassHeader } from '../../components/glass/GlassHeader';
 import { GlassCard } from '../../components/glass/GlassCard';
 import { GlassSurface } from '../../components/glass/GlassSurface';
 import { GlassButton } from '../../components/glass/GlassButton';
 import { GlassModal } from '../../components/glass/GlassModal';
+import { GlassBottomSheet } from '../../components/glass/GlassBottomSheet';
 import { Avatar } from '../../components/glass/Avatar';
 import { EmptyState } from '../../components/glass/EmptyState';
 import { ScreenBackground } from '../../components/glass/ScreenBackground';
-import { YouTubePlayer, type YouTubePlayerHandle } from '../../components/YouTubePlayer';
+import { YouTubePlayer, qualityLabel, type YouTubePlayerHandle } from '../../components/YouTubePlayer';
 import { BrowserMediaPlayer, type BrowserPlayerHandle } from '../../components/BrowserMediaPlayer';
 import { ReactionOverlay } from '../../components/ReactionOverlay';
+import { FullScreenEmoji } from '../../components/FullScreenEmoji';
+import { ConnectionBanner } from '../../components/ConnectionBanner';
+import { SeekBar } from '../../components/SeekBar';
 import { decideDrift } from '../../features/sync/drift';
 import { QueueSheet } from '../../components/QueueSheet';
 import { MessageBubble } from '../../components/MessageBubble';
@@ -40,7 +60,8 @@ import { useAuthStore } from '../../store/authStore';
 import { getSocket, socketEmit } from '../../realtime/socket';
 import { useTheme } from '../../theme/ThemeProvider';
 import { formatDuration } from '../../lib/format';
-import { QUICK_REACTIONS } from '../../components/EmojiPicker';
+import { EmojiPicker, QUICK_REACTIONS } from '../../components/EmojiPicker';
+import { useConnectionStatus } from '../../hooks/useConnectionStatus';
 import type { RootStackParamList } from '../../navigation/types';
 import type { MediaItem, Message } from '../../types';
 
@@ -66,20 +87,38 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
   const driftSamples = useRef(0);
   const lastCorrectionAt = useRef(0);
   const chatRef = useRef<ScrollViewInstance>(null);
+  // Users we already announced as gone, so a flapping socket does not spam chat.
+  const offlinePresence = useRef<Set<string>>(new Set());
+  const noticeSeq = useRef(0);
 
   const [liveMessages, setLiveMessages] = useState<Message[]>([]);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [queueOpen, setQueueOpen] = useState(false);
   const [endedNotice, setEndedNotice] = useState(false);
-  const [reactionHint, setReactionHint] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [browserFound, setBrowserFound] = useState<boolean | null>(null);
+  // Media metadata often has no duration (or a stale one) for YouTube items.
+  // The player reports the real duration with every position update, so use it
+  // for the seek bar instead of showing 0:00 and disabling seeking.
+  const [playerDuration, setPlayerDuration] = useState(0);
+  // YouTube chooses the resolution itself; we only surface what it reports.
+  const [currentQuality, setCurrentQuality] = useState('auto');
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const [showEmoji, setShowEmoji] = useState(false);
+  const [bigEmoji, setBigEmoji] = useState<{ emoji: string; key: number } | null>(null);
+  const connection = useConnectionStatus();
+  const onlineIds = useRoomStore((s) => s.onlineIds);
 
   /** Send a playback command to whichever player is mounted. */
   const playerCommand = useCallback((command: Parameters<YouTubePlayerHandle['command']>[0]) => {
     playerRef.current?.command(command);
     browserRef.current?.command(command);
+  }, []);
+
+  const noteDuration = useCallback((value: number) => {
+    if (!Number.isFinite(value) || value <= 0) return;
+    setPlayerDuration((current) => (Math.abs(current - value) > 0.5 ? value : current));
   }, []);
 
   const enterFullscreen = async () => {
@@ -99,6 +138,13 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
       /* noop */
     }
   };
+
+  // The full-screen emoji clears itself after its burst animation.
+  useEffect(() => {
+    if (!bigEmoji) return;
+    const timer = setTimeout(() => setBigEmoji(null), 1600);
+    return () => clearTimeout(timer);
+  }, [bigEmoji]);
 
   // Android back exits fullscreen instead of leaving the room.
   useEffect(() => {
@@ -126,6 +172,8 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
   const media: MediaItem | null = playback?.media ?? room?.currentMedia ?? null;
   const isYouTube = media?.provider === 'youtube';
   const isAudio = media?.mediaType === 'audio';
+  // Prefer the player's own duration; metadata may be missing for embeds.
+  const knownDuration = playerDuration > 0 ? playerDuration : (playback?.media?.duration ?? 0);
 
   // A new media item starts with an unknown browser-adapter capability and a
   // fresh player, so carry no position or play state over from the old one.
@@ -133,7 +181,18 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
     setBrowserFound(null);
     playerPlaying.current = false;
     lastPosition.current = 0;
+    setCurrentQuality('auto');
+    setPlayerDuration(0);
   }, [media?.mediaId]);
+
+  // The player reports positions into a ref (no render), so give the seek bar a
+  // once-a-second render while something is loaded.
+  const [, setProgressTick] = useState(0);
+  useEffect(() => {
+    if (!media) return;
+    const timer = setInterval(() => setProgressTick((tick) => tick + 1), 1000);
+    return () => clearInterval(timer);
+  }, [media]);
 
   const messagesQuery = useQuery({
     queryKey: ['room-messages', roomId],
@@ -158,22 +217,16 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
     const onEnded = (payload: { roomId: string }) => {
       if (payload.roomId === roomId) setEndedNotice(true);
     };
-    // A participant who closes the app never calls room:leave, so their
-    // disconnect is the only signal that they are gone.
-    const onPresence = (payload: { roomId: string; userId: string; online: boolean }) => {
-      if (payload.roomId !== roomId || payload.online) return;
-      if (payload.userId === useAuthStore.getState().user?.id) return;
-      const member = useRoomStore.getState().members.find((m) => m.userId === payload.userId);
-      if (!member) return;
-      const name = member.displayName ?? member.username ?? 'Someone';
+    const pushPresenceNotice = (userId: string, content: string) => {
+      noticeSeq.current += 1;
       setLiveMessages((current) => [
         ...current,
         {
-          id: `presence-${payload.userId}-${Date.now()}`,
+          id: `presence-${userId}-${noticeSeq.current}`,
           conversationId: roomId,
-          sender: { id: payload.userId, username: member.username ?? '', displayName: name },
+          sender: { id: userId, username: '', displayName: 'System' },
           messageType: 'system',
-          content: `${name} left the room`,
+          content,
           reactions: [],
           deliveredTo: [],
           readBy: [],
@@ -182,6 +235,23 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
           createdAt: new Date().toISOString(),
         },
       ]);
+    };
+    // Joining membership is announced (and persisted) by the server. Presence
+    // only covers drops and returns: a closed app never calls room:leave, and
+    // it must announce the exit once plus the return when they come back.
+    const onPresence = (payload: { roomId: string; userId: string; online: boolean }) => {
+      if (payload.roomId !== roomId) return;
+      if (payload.userId === useAuthStore.getState().user?.id) return;
+      const member = useRoomStore.getState().members.find((m) => m.userId === payload.userId);
+      const name = member?.displayName ?? member?.username ?? 'Someone';
+      if (!payload.online) {
+        if (offlinePresence.current.has(payload.userId)) return;
+        offlinePresence.current.add(payload.userId);
+        pushPresenceNotice(payload.userId, `${name} left the room`);
+        return;
+      }
+      if (!offlinePresence.current.delete(payload.userId)) return;
+      pushPresenceNotice(payload.userId, `${name} joined the room`);
     };
     socket.on('room:message', onMessage);
     socket.on('room:ended', onEnded);
@@ -260,15 +330,22 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
     }
   }, [canControl, playback?.state, sync]);
 
-  const seekBy = async (delta: number) => {
+  /** Room-wide seek; the server is authoritative, so every client follows. */
+  const seekTo = async (target: number) => {
     if (!canControl) return;
-    const target = Math.max(0, lastPosition.current + delta);
+    const position = Math.max(0, target);
+    // Move the local reading first so the drift loop does not pull the player
+    // back while the seek round-trip is in flight.
+    lastPosition.current = position;
+    lastCorrectionAt.current = Date.now();
     try {
-      await sync.seek(target);
+      await sync.seek(position);
     } catch (err) {
       Alert.alert('Could not seek', (err as Error).message);
     }
   };
+
+  const seekBy = (delta: number) => seekTo(lastPosition.current + delta);
 
   const cycleSpeed = async () => {
     if (!canControl) return;
@@ -299,14 +376,16 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
   };
 
   const react = (emoji: string) => {
+    setShowEmoji(false);
+    setBigEmoji({ emoji, key: Date.now() });
     socketEmit('reaction:send', { roomId, emoji });
-    if (!reactionHint) setReactionHint(true);
   };
 
   const messages = [...(messagesQuery.data?.items ?? []), ...liveMessages].filter(
     (message, index, list) => list.findIndex((candidate) => candidate.id === message.id) === index,
   );
   const memberList = room?.members ?? [];
+  const watchingCount = onlineIds.length || memberList.length || room?.participantCount || 0;
   const syncLabel =
     sync.syncQuality === 'synced'
       ? 'In sync'
@@ -329,12 +408,20 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
           videoId={media.mediaId}
           startPosition={playback?.position ?? 0}
           autoplay={playback?.state === 'playing'}
+          // Also runs after a WebView reload: pick the room up where it is
+          // instead of restarting at the beginning.
+          onReady={(duration) => {
+            noteDuration(duration);
+            playerCommand({ type: 'seek', position: sync.expectedPosition() });
+          }}
           muted={false}
           controls={false}
           rate={playback?.rate ?? 1}
+          onQualityChange={(current) => setCurrentQuality(current)}
           style={{ flex: 1 }}
-          onPosition={(position) => {
+          onPosition={(position, duration) => {
             lastPosition.current = position;
+            noteDuration(duration);
           }}
           onStateChange={(state) => {
             playerPlaying.current = state === 'playing';
@@ -360,13 +447,16 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
           url={media.url}
           onReady={(found) => {
             setBrowserFound(found);
-            if (found && playback?.state === 'playing') playerCommand({ type: 'play' });
+            if (!found) return;
+            playerCommand({ type: 'seek', position: sync.expectedPosition() });
+            if (playback?.state === 'playing') playerCommand({ type: 'play' });
           }}
           onStateChange={(state) => {
             playerPlaying.current = state === 'playing';
           }}
-          onPosition={(position) => {
+          onPosition={(position, duration) => {
             lastPosition.current = position;
+            noteDuration(duration);
           }}
         />
       </View>
@@ -378,7 +468,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
         <GlassHeader title={room?.name ?? 'Room'} onBack={() => navigation.goBack()} />
         <View style={{ flex: 1, justifyContent: 'center' }}>
           <EmptyState
-            icon="◌"
+            icon={<X size={22} color={colors.textMuted} />}
             title="This room has ended"
             body="The host closed the session. Your chat history for the room is still saved on the server."
             actionLabel="Back to watch"
@@ -398,7 +488,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
       >
         <GlassHeader
           title={room?.name ?? 'Watch party'}
-          subtitle={`${room?.participantCount ?? memberList.length} watching · ${syncLabel}`}
+          subtitle={`${watchingCount} watching · ${syncLabel}`}
           onBack={() => navigation.goBack()}
           right={
             <View style={{ flexDirection: 'row', gap: 14, alignItems: 'center' }}>
@@ -406,11 +496,13 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                 <Text style={{ color: colors.accent, fontSize: 12, fontWeight: '700' }}>Invite</Text>
               </Pressable>
               <Pressable onPress={() => navigation.navigate('RoomSettings', { roomId })} hitSlop={8} accessibilityLabel="Room settings">
-                <Text style={{ color: colors.textSecondary, fontSize: 17 }}>⚙</Text>
+                <Settings size={18} color={colors.textSecondary} />
               </Pressable>
             </View>
           }
         />
+
+        <ConnectionBanner status={connection} />
 
         {/* The player lives outside the ScrollView: entering fullscreen only
             changes its style, so the same WebView keeps playing without a reload. */}
@@ -446,29 +538,62 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                   },
                 ]}
               >
+                <SeekBar
+                  position={lastPosition.current}
+                  duration={knownDuration}
+                  enabled={canControl}
+                  onSeek={(position) => void seekTo(position)}
+                  dark
+                />
+                <View style={styles.fullscreenRow}>
                 <Pressable
                   onPress={toggle}
                   disabled={!canControl}
                   accessibilityLabel={playback?.state === 'playing' ? 'Pause for everyone' : 'Play for everyone'}
                   style={styles.fullscreenPlay}
                 >
-                  <Text style={{ color: '#fff', fontSize: 18 }}>
-                    {playback?.state === 'playing' ? '❚❚' : '▶'}
-                  </Text>
+                  {playback?.state === 'playing' ? (
+                    <Pause size={20} color="#fff" fill="#fff" />
+                  ) : (
+                    <Play size={20} color="#fff" fill="#fff" style={{ marginLeft: 2 }} />
+                  )}
                 </Pressable>
-                <Pressable onPress={() => void seekBy(-10)} disabled={!canControl} hitSlop={8}>
-                  <Text style={styles.fullscreenText}>−10</Text>
+                <Pressable
+                  onPress={() => void seekBy(-10)}
+                  disabled={!canControl}
+                  hitSlop={8}
+                  accessibilityLabel="Back 10 seconds"
+                  style={styles.fullscreenSeek}
+                >
+                  <RotateCcw size={18} color="#fff" />
+                  <Text style={styles.fullscreenSeekText}>10</Text>
                 </Pressable>
-                <Pressable onPress={() => void seekBy(10)} disabled={!canControl} hitSlop={8}>
-                  <Text style={styles.fullscreenText}>+10</Text>
+                <Pressable
+                  onPress={() => void seekBy(10)}
+                  disabled={!canControl}
+                  hitSlop={8}
+                  accessibilityLabel="Forward 10 seconds"
+                  style={styles.fullscreenSeek}
+                >
+                  <RotateCw size={18} color="#fff" />
+                  <Text style={styles.fullscreenSeekText}>10</Text>
                 </Pressable>
                 <View style={{ flex: 1 }} />
-                <Pressable onPress={cycleSpeed} disabled={!canControl} hitSlop={8}>
-                  <Text style={styles.fullscreenText}>{playback?.rate ?? 1}×</Text>
+                {isYouTube ? (
+                  <Pressable onPress={() => setQualityOpen(true)} hitSlop={8} accessibilityLabel="Video quality">
+                    <Monitor size={18} color="#fff" />
+                  </Pressable>
+                ) : null}
+                <Pressable onPress={cycleSpeed} disabled={!canControl} hitSlop={8} accessibilityLabel="Playback speed">
+                  <View style={styles.fullscreenSeek}>
+                    <Gauge size={17} color="#fff" />
+                    <Text style={styles.fullscreenSeekText}>{playback?.rate ?? 1}×</Text>
+                  </View>
                 </Pressable>
                 <Pressable onPress={() => void exitFullscreen()} hitSlop={8} accessibilityLabel="Exit fullscreen">
-                  <Text style={styles.fullscreenText}>✕</Text>
+                  <X size={20} color="#fff" />
                 </Pressable>
+                </View>
               </View>
             ) : null}
           </View>
@@ -498,7 +623,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                       {media.thumbnail ? (
                         <Image source={{ uri: media.thumbnail }} style={StyleSheet.absoluteFill} contentFit="cover" />
                       ) : (
-                        <Text style={{ fontSize: 30, color: colors.accent }}>♫</Text>
+                        <Music size={30} color={colors.accent} />
                       )}
                     </View>
                     <View style={{ flex: 1 }}>
@@ -507,7 +632,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                       </Text>
                       <Text style={{ color: colors.textMuted, fontSize: 12, marginTop: 4 }}>
                         {media.channel ?? media.artist ?? 'Audio'} · {formatDuration(lastPosition.current)}
-                        {media.duration ? ` / ${formatDuration(media.duration)}` : ''}
+                        {knownDuration ? ` / ${formatDuration(knownDuration)}` : ''}
                       </Text>
                       <View style={{ flexDirection: 'row', gap: 4, marginTop: 10, alignItems: 'flex-end', height: 18 }}>
                         {[7, 12, 9, 16, 11, 18, 8, 14, 6, 12].map((height, index) => (
@@ -539,7 +664,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
             <GlassCard style={{ marginBottom: 8 }}>
               <EmptyState
                 compact
-                icon="▷"
+                icon={<Play size={20} color={colors.textMuted} />}
                 title="Nothing playing yet"
                 body={canControl ? 'Pick a video or add one to the queue.' : 'Waiting for the host to start something.'}
                 actionLabel={canControl ? 'Choose media' : undefined}
@@ -550,6 +675,12 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
 
           <GlassSurface variant="subtle" radius={radii.md} style={{ marginTop: 10, overflow: 'hidden' }}>
             <View style={{ paddingHorizontal: 12, paddingVertical: 10, gap: 8 }}>
+              <SeekBar
+                position={lastPosition.current}
+                duration={knownDuration}
+                enabled={canControl}
+                onSeek={(position) => void seekTo(position)}
+              />
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
                 <Pressable
                   onPress={toggle}
@@ -564,33 +695,63 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                   }}
                   accessibilityLabel={playback?.state === 'playing' ? 'Pause for everyone' : 'Play for everyone'}
                 >
-                  <Text style={{ color: colors.textInverse, fontSize: 14 }}>{playback?.state === 'playing' ? '❚❚' : '▶'}</Text>
+                  {playback?.state === 'playing' ? (
+                    <Pause size={18} color={colors.textInverse} fill={colors.textInverse} />
+                  ) : (
+                    <Play size={18} color={colors.textInverse} fill={colors.textInverse} style={{ marginLeft: 2 }} />
+                  )}
                 </Pressable>
 
-                <Pressable onPress={() => void seekBy(-10)} disabled={!canControl} hitSlop={6} accessibilityLabel="Back 10 seconds">
-                  <Text style={{ color: canControl ? colors.text : colors.textMuted, fontSize: 12, fontWeight: '700' }}>−10</Text>
+                <Pressable
+                  onPress={() => void seekBy(-10)}
+                  disabled={!canControl}
+                  hitSlop={6}
+                  accessibilityLabel="Back 10 seconds"
+                  style={styles.seekButton}
+                >
+                  <RotateCcw size={15} color={canControl ? colors.text : colors.textMuted} />
+                  <Text style={{ color: canControl ? colors.text : colors.textMuted, fontSize: 9, fontWeight: '700' }}>10</Text>
                 </Pressable>
-                <Pressable onPress={() => void seekBy(10)} disabled={!canControl} hitSlop={6} accessibilityLabel="Forward 10 seconds">
-                  <Text style={{ color: canControl ? colors.text : colors.textMuted, fontSize: 12, fontWeight: '700' }}>+10</Text>
+                <Pressable
+                  onPress={() => void seekBy(10)}
+                  disabled={!canControl}
+                  hitSlop={6}
+                  accessibilityLabel="Forward 10 seconds"
+                  style={styles.seekButton}
+                >
+                  <RotateCw size={15} color={canControl ? colors.text : colors.textMuted} />
+                  <Text style={{ color: canControl ? colors.text : colors.textMuted, fontSize: 9, fontWeight: '700' }}>10</Text>
                 </Pressable>
 
                 <View style={{ flex: 1 }} />
 
+                {isYouTube ? (
+                  <Pressable
+                    onPress={() => setQualityOpen(true)}
+                    hitSlop={6}
+                    accessibilityLabel="Video quality information"
+                  >
+                    <Monitor size={15} color={colors.textSecondary} />
+                  </Pressable>
+                ) : null}
                 <Pressable onPress={cycleSpeed} disabled={!canControl} hitSlop={6} accessibilityLabel="Playback speed">
-                  <Text style={{ color: colors.textSecondary, fontSize: 11, fontWeight: '700' }}>{playback?.rate ?? 1}×</Text>
+                  <View style={styles.seekButton}>
+                    <Gauge size={14} color={colors.textSecondary} />
+                    <Text style={{ color: colors.textSecondary, fontSize: 9, fontWeight: '700' }}>{playback?.rate ?? 1}×</Text>
+                  </View>
                 </Pressable>
                 <Pressable onPress={() => setQueueOpen(true)} hitSlop={6} accessibilityLabel="Open queue">
-                  <Text style={{ color: colors.textSecondary, fontSize: 15 }}>≡</Text>
+                  <ListVideo size={17} color={colors.textSecondary} />
                 </Pressable>
                 <Pressable
                   onPress={() => navigation.navigate('VoiceRoom', { roomId })}
                   hitSlop={6}
                   accessibilityLabel="Voice room"
                 >
-                  <Text style={{ color: colors.textSecondary, fontSize: 15 }}>◉</Text>
+                  <Mic size={17} color={colors.textSecondary} />
                 </Pressable>
                 <Pressable onPress={() => void enterFullscreen()} hitSlop={6} accessibilityLabel="Fullscreen in landscape">
-                  <Text style={{ color: colors.textSecondary, fontSize: 15 }}>⤢</Text>
+                  <Maximize size={17} color={colors.textSecondary} />
                 </Pressable>
                 <Pressable
                   onPress={() => {
@@ -600,7 +761,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                   hitSlop={6}
                   accessibilityLabel="Minimize player"
                 >
-                  <Text style={{ color: colors.textSecondary, fontSize: 15 }}>▾</Text>
+                  <Minimize size={17} color={colors.textSecondary} />
                 </Pressable>
               </View>
 
@@ -615,7 +776,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                   {syncLabel}
                   {' · '}
                   {formatDuration(lastPosition.current)}
-                  {playback?.media?.duration ? ` / ${formatDuration(playback.media.duration)}` : ''}
+                  {knownDuration ? ` / ${formatDuration(knownDuration)}` : ''}
                 </Text>
                 <View style={{ flex: 1 }} />
                 <Text style={{ color: colors.textMuted, fontSize: 10 }}>rev {playback?.revision ?? 0}</Text>
@@ -631,7 +792,7 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                     uri={member.avatar}
                     name={member.displayName ?? member.username ?? '?'}
                     size={34}
-                    online
+                    online={onlineIds.includes(member.userId)}
                     ring={member.userId === room?.ownerId}
                   />
                   <Text numberOfLines={1} style={{ color: colors.textMuted, fontSize: 8, marginTop: 3, width: 44, textAlign: 'center' }}>
@@ -676,6 +837,22 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
                 <Text style={{ fontSize: 16 }}>{emoji}</Text>
               </Pressable>
             ))}
+            <Pressable
+              onPress={() => setShowEmoji(true)}
+              style={({ pressed }) => ({
+                width: 38,
+                height: 34,
+                borderRadius: 17,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? colors.glassStrong : colors.glassSubtle,
+                borderWidth: StyleSheet.hairlineWidth,
+                borderColor: colors.border,
+              })}
+              accessibilityLabel="Open emoji picker"
+            >
+              <SmilePlus size={17} color={colors.textSecondary} />
+            </Pressable>
             <View style={{ flex: 1 }} />
             <GlassButton label="Queue" size="sm" variant="secondary" onPress={() => setQueueOpen(true)} />
             {canControl ? (
@@ -770,15 +947,49 @@ export function WatchPartyScreen({ route, navigation }: NativeStackScreenProps<R
 
       <ReactionOverlay />
 
+      {bigEmoji ? <FullScreenEmoji key={bigEmoji.key} emoji={bigEmoji.emoji} /> : null}
+
+      <GlassBottomSheet
+        visible={showEmoji}
+        onClose={() => setShowEmoji(false)}
+        title="Send a reaction"
+        heightRatio={0.6}
+      >
+        <View style={{ flex: 1, paddingHorizontal: 20, paddingBottom: 20 }}>
+          <EmojiPicker onSelect={react} columns={7} />
+        </View>
+      </GlassBottomSheet>
+
       <QueueSheet visible={queueOpen} onClose={() => setQueueOpen(false)} roomId={roomId} canManage={canManageQueue} />
 
       <GlassModal
-        visible={reactionHint}
-        onClose={() => setReactionHint(false)}
-        title="Reactions are live"
-        description="Everyone in the room sees your reaction float over the player. Tap the emoji row any time."
-        cancelLabel="Got it"
-      />
+        visible={qualityOpen}
+        onClose={() => setQualityOpen(false)}
+        title="Video quality"
+        description="YouTube chooses the resolution automatically for embedded videos. Its player API no longer lets apps force a quality level."
+        cancelLabel="Close"
+      >
+        <View style={{ gap: 12 }}>
+          <Text style={{ color: colors.textSecondary, fontSize: 13 }}>
+            Currently playing at {qualityLabel(currentQuality)}.
+          </Text>
+          {media?.url ? (
+            <GlassButton
+              label="Open on YouTube"
+              variant="secondary"
+              fullWidth
+              onPress={() => {
+                setQualityOpen(false);
+                void Linking.openURL(media.url);
+              }}
+            />
+          ) : null}
+          <Text style={{ color: colors.textMuted, fontSize: 11, lineHeight: 16 }}>
+            On YouTube, use the player's settings gear to choose a resolution. Leaving the app ends the
+            synchronised room view.
+          </Text>
+        </View>
+      </GlassModal>
     </ScreenBackground>
   );
 }
@@ -808,13 +1019,13 @@ const styles = StyleSheet.create({
     left: 0,
     right: 0,
     bottom: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 18,
+    gap: 10,
     paddingHorizontal: 20,
-    paddingVertical: 14,
+    paddingTop: 10,
+    paddingBottom: 14,
     backgroundColor: 'rgba(0,0,0,0.55)',
   },
+  fullscreenRow: { flexDirection: 'row', alignItems: 'center', gap: 18 },
   fullscreenPlay: {
     width: 44,
     height: 44,
@@ -824,6 +1035,9 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255,255,255,0.16)',
   },
   fullscreenText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  fullscreenSeek: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  fullscreenSeekText: { color: '#fff', fontSize: 11, fontWeight: '700' },
+  seekButton: { flexDirection: 'row', alignItems: 'center', gap: 2 },
   browserNotice: {
     position: 'absolute',
     left: 0,

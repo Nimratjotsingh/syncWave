@@ -12,6 +12,7 @@ import {
   refreshSchema,
   registerSchema,
   resetPasswordSchema,
+  resendVerificationSchema,
   verifyEmailSchema,
 } from '../validators/auth.validator';
 
@@ -34,8 +35,13 @@ router.post(
   validateBody(resetPasswordSchema),
   asyncHandler(authController.resetPassword),
 );
-router.post('/verify-email', validateBody(verifyEmailSchema), asyncHandler(authController.verifyEmail));
-router.post('/resend-verification', requireAuth, asyncHandler(authController.resendVerification));
+router.post('/verify-email', authLimiter, validateBody(verifyEmailSchema), asyncHandler(authController.verifyEmail));
+router.post(
+  '/resend-verification',
+  authLimiter,
+  validateBody(resendVerificationSchema),
+  asyncHandler(authController.resendVerification),
+);
 router.get('/sessions', requireAuth, asyncHandler(authController.sessions));
 router.delete('/sessions/:id', requireAuth, asyncHandler(authController.revokeSession));
 

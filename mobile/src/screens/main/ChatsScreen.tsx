@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, TouchableOpacity, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -16,6 +16,7 @@ import { useTheme } from '../../theme/ThemeProvider';
 import { formatRelative } from '../../lib/format';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Conversation } from '../../types';
+import {UserPlus,Search} from 'lucide-react-native'
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -67,11 +68,11 @@ export function ChatsScreen() {
           title="Chats"
           right={
             <View style={{ flexDirection: 'row', gap: 16 }}>
-              <Pressable onPress={() => navigation.navigate('FriendRequests')} hitSlop={8} accessibilityLabel="Friend requests">
-                <Text style={{ fontSize: 17, color: colors.textSecondary }}>◍</Text>
-              </Pressable>
+              <TouchableOpacity onPress={() => navigation.navigate('FriendRequests')} hitSlop={8} accessibilityLabel="Friend requests">
+                <UserPlus color={theme.scheme === 'light'? 'black' : 'white'}/>
+              </TouchableOpacity>
               <Pressable onPress={() => navigation.navigate('SearchUsers')} hitSlop={8} accessibilityLabel="Find people">
-                <Text style={{ fontSize: 17, color: colors.textSecondary }}>⌕</Text>
+                <Search color={theme.scheme === 'light'? 'black' : 'white'}/>
               </Pressable>
             </View>
           }
@@ -169,7 +170,7 @@ export function ChatsScreen() {
           </GlassCard>
         ) : (
           <EmptyState
-            icon="◍"
+            icon={<UserPlus/>}
             title={query ? 'No matches' : 'No conversations yet'}
             body={query ? 'Try another name.' : 'Add a friend, then start a private chat or a group.'}
             actionLabel="Find people"

@@ -3,7 +3,7 @@ export type RootStackParamList = {
   Onboarding: undefined;
   Login: undefined;
   Register: undefined;
-  VerifyEmail: { token?: string } | undefined;
+  VerifyEmail: { email?: string } | undefined;
   ForgotPassword: undefined;
   ResetPassword: { token?: string } | undefined;
 

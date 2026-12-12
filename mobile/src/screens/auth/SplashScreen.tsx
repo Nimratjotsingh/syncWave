@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Image, StyleSheet, Text, View } from 'react-native';
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -41,7 +41,7 @@ export function SplashScreen() {
               end={{ x: 1, y: 1 }}
               style={styles.wave}
             />
-            <Text style={{ fontSize: 34, color: colors.textInverse }}>〜</Text>
+            <Image source={require('../../../assets/mark.png')} style={styles.mark} resizeMode="contain" />
           </GlassSurface>
         </Animated.View>
         <Text style={{ color: colors.text, fontSize: 30, fontWeight: '700', letterSpacing: -0.8, marginTop: 22 }}>
@@ -57,4 +57,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   orb: { width: 88, height: 88, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
   wave: { position: 'absolute', width: 120, height: 120, borderRadius: 60, opacity: 0.55 },
+  mark: { width: 46, height: 46 },
 });

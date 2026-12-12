@@ -11,7 +11,7 @@ export function EmptyState({
   onAction,
   compact,
 }: {
-  icon?: string;
+  icon?: any;
   title: string;
   body?: string;
   actionLabel?: string;
@@ -36,7 +36,11 @@ export function EmptyState({
           marginBottom: 14,
         }}
       >
-        <Text style={{ fontSize: compact ? 18 : 24, color: colors.textMuted }}>{icon}</Text>
+        {typeof icon === 'string' ? (
+          <Text style={{ fontSize: compact ? 18 : 24, color: colors.textMuted }}>{icon}</Text>
+        ) : (
+          icon
+        )}
       </View>
       <Text
         style={{

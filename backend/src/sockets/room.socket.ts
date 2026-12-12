@@ -97,6 +97,11 @@ export function registerRoomHandlers(io: Server, socket: Socket): void {
         .parse(payload);
       socket.leave(watchRoom(roomId));
       trackLeave(userId(), socket.id, roomId);
+      // Stepping out of the room screen keeps membership, so tell the room they
+      // are gone (leaving for good is announced by roomService.leave instead).
+      if (keepMembership) {
+        emitToRoom(roomId, 'room:presence', { roomId, userId: userId(), online: false });
+      }
       if (!keepMembership) await roomService.leave(roomId, userId());
       if ((roomSockets.get(roomId)?.size ?? 0) === 0) scheduleEmptyClose(io, roomId);
       ackOk(ack, { left: true });

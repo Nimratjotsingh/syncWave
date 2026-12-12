@@ -36,10 +36,13 @@ export interface IUser extends Document {
   emailVerified: boolean;
   emailVerificationTokenHash?: string;
   emailVerificationExpires?: Date;
+  emailVerificationAttempts?: number;
   passwordResetTokenHash?: string;
   passwordResetExpires?: Date;
   isOnline: boolean;
   lastSeen: Date;
+  role: 'user' | 'admin';
+  suspendedAt?: Date | null;
   friends: Types.ObjectId[];
   blockedUsers: Types.ObjectId[];
   settings: IUserSettings;
@@ -105,10 +108,13 @@ const userSchema = new Schema<IUser>(
     emailVerified: { type: Boolean, default: false },
     emailVerificationTokenHash: { type: String, select: false },
     emailVerificationExpires: { type: Date, select: false },
+    emailVerificationAttempts: { type: Number, default: 0 },
     passwordResetTokenHash: { type: String, select: false },
     passwordResetExpires: { type: Date, select: false },
     isOnline: { type: Boolean, default: false, index: true },
     lastSeen: { type: Date, default: Date.now, index: true },
+    role: { type: String, enum: ['user', 'admin'], default: 'user', index: true },
+    suspendedAt: { type: Date, default: null },
     friends: [{ type: Schema.Types.ObjectId, ref: 'User', index: true }],
     blockedUsers: [{ type: Schema.Types.ObjectId, ref: 'User' }],
     settings: { type: settingsSchema, default: () => ({}) },

@@ -1,0 +1,17 @@
+{
+  "name": "syncwave",
+  "private": true,
+  "description": "SyncWave: API, website and admin panel in one Node process.",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "setup": "npm --prefix backend install",
+    "dev": "npm --prefix backend run dev",
+    "build": "npm --prefix backend run build",
+    "start": "npm --prefix backend start",
+    "typecheck": "npm --prefix backend run typecheck",
+    "test": "npm --prefix backend test",
+    "mobile": "npm --prefix mobile start"
+  }
+}

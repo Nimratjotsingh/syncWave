@@ -59,8 +59,10 @@ export const useMiniPlayerStore = create<MiniPlayerState>((set, get) => ({
       playing: playback.state === 'playing',
       position: playback.position,
       rate: playback.rate,
-      updatedAt: playback.updatedAt,
-      media: playback.media ?? get().media,
+      updatedAt: Number.isFinite(playback.updatedAt) ? playback.updatedAt : Date.now(),
+      media: Object.prototype.hasOwnProperty.call(playback, 'media')
+        ? (playback.media ?? null)
+        : get().media,
       syncQuality: 'synced',
     });
   },
@@ -97,6 +99,7 @@ export function miniPlayerPosition(state: {
   rate: number;
   updatedAt: number;
 }, now = Date.now()): number {
-  if (!state.playing) return state.position;
-  return state.position + ((now - state.updatedAt) / 1000) * (state.rate || 1);
+  if (!state.playing) return Math.max(0, state.position);
+  const position = state.position + ((now - state.updatedAt) / 1000) * (state.rate || 1);
+  return Number.isFinite(position) ? Math.max(0, position) : Math.max(0, state.position);
 }

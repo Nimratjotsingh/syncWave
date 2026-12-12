@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import adminRoutes from './admin.routes';
 import authRoutes from './auth.routes';
 import userRoutes from './user.routes';
 import chatRoutes from './chat.routes';
@@ -20,6 +21,7 @@ router.get('/health', (_req, res) => {
 });
 
 router.use('/auth', authRoutes);
+router.use('/admin', adminRoutes);
 router.use('/users', userRoutes);
 router.use('/', chatRoutes); // /conversations, /messages
 router.use('/rooms', roomRoutes);

@@ -27,7 +27,28 @@ export interface YouTubePlayerProps {
   onReady?: (duration: number) => void;
   onStateChange?: (state: 'playing' | 'paused' | 'buffering' | 'ended') => void;
   onPosition?: (position: number, duration: number) => void;
+  /** Actual quality YouTube chose; the API no longer lets apps choose one. */
+  onQualityChange?: (current: string) => void;
   onError?: (reason: string) => void;
+}
+
+const QUALITY_LABELS: Record<string, string> = {
+  auto: 'Auto',
+  default: 'Auto',
+  highres: '2160p+',
+  hd2160: '2160p',
+  hd1440: '1440p',
+  hd1080: '1080p',
+  hd720: '720p',
+  large: '480p',
+  medium: '360p',
+  small: '240p',
+  tiny: '144p',
+};
+
+/** Human label for a YouTube quality level reported by the embed. */
+export function qualityLabel(level: string): string {
+  return QUALITY_LABELS[level] ?? level.toUpperCase();
 }
 
 /**
@@ -47,6 +68,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     onReady,
     onStateChange,
     onPosition,
+    onQualityChange,
     onError,
   },
   ref,
@@ -77,11 +99,18 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
     [videoId, muted, controls],
   );
 
+  // A new `source` object on every render makes react-native-webview reload the
+  // document, which restarts the video. Keep its identity stable.
+  const source = useMemo(() => ({ html, baseUrl: YOUTUBE_WEBVIEW_ORIGIN }), [html]);
+
   useImperativeHandle(
     ref,
     () => ({
       command(command: YouTubeCommand) {
         if (!webRef.current) return;
+        // A NaN position (e.g. from a malformed snapshot) makes the embed seek
+        // to zero, which looks like the video restarting.
+        if (command.type === 'seek' && !Number.isFinite(command.position)) return;
         if (!readyRef.current) {
           if (command.type === 'seek') pending.current.seek = command.position;
           else if (command.type === 'play' || command.type === 'pause') {
@@ -113,6 +142,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
           state?: number;
           position?: number;
           duration?: number;
+          quality?: string;
           reason?: string;
         };
         if (data.source !== 'youtube') return;
@@ -139,6 +169,11 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
           return;
         }
 
+        if (data.event === 'quality') {
+          onQualityChange?.(data.quality ?? 'auto');
+          return;
+        }
+
         if (data.event === 'state') {
           // YT player states: 1 playing, 2 paused, 3 buffering, 0 ended
           if (data.state === 1) onStateChange?.('playing');
@@ -159,7 +194,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
         /* ignore malformed messages */
       }
     },
-    [onReady, onStateChange, onPosition, onError],
+    [onReady, onStateChange, onPosition, onQualityChange, onError],
   );
 
   return (
@@ -168,7 +203,7 @@ export const YouTubePlayer = forwardRef<YouTubePlayerHandle, YouTubePlayerProps>
         ref={webRef}
         // baseUrl gives the document a real origin/Referer; without it YouTube
         // rejects the embed with player error 153 in a WebView.
-        source={{ html, baseUrl: YOUTUBE_WEBVIEW_ORIGIN }}
+        source={source}
         originWhitelist={['https://*', 'http://*']}
         javaScriptEnabled
         domStorageEnabled
